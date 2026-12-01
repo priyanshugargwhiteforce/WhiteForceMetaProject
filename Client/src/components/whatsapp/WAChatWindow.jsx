@@ -162,7 +162,15 @@ const WAChatWindow = () => {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (response.data.success) {
-        setWhatsappConfigs(response.data.configs || []);
+        const configs = response.data.configs || [];
+        setWhatsappConfigs(configs);
+        // Saved number was deactivated/deleted: switch to the first active one
+        const saved = localStorage.getItem('selectedWhatsAppConfigId');
+        if (saved && configs.length > 0 && !configs.some((c) => String(c.id) === saved)) {
+          const firstId = configs[0].id.toString();
+          setSelectedConfigId(firstId);
+          localStorage.setItem('selectedWhatsAppConfigId', firstId);
+        }
       }
     } catch (err) {
       console.error('Error fetching WhatsApp configs:', err);

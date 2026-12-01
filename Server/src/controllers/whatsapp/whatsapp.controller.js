@@ -5,23 +5,47 @@ const campaignsService = require('../../services/whatsapp-campaigns.service');
 const { encrypt, decrypt } = require('../../utils/crypto');
 
 // WhatsApp Configs CRUD
+const { checkWhatsAppToken } = require('../../utils/metaTokenCheck');
+const ID_PATTERN = /^\d{5,30}$/;
+
+// ?all=1 (admin only, used by Settings) also returns deactivated configs; everyone else gets active ones only.
 exports.getWhatsAppConfigs = async (req, res) => {
     try {
-        const [rows] = await pool.query('SELECT id, name, phone_number_id, waba_id, created_at FROM whatsapp_configs ORDER BY created_at DESC');
-        res.json({ success: true, configs: rows });
+        const includeInactive = req.query.all === '1' && req.user?.role === 'admin';
+        const [rows] = await pool.query(
+            `SELECT id, name, phone_number_id, waba_id, is_active, token_updated_at, created_at, updated_at FROM whatsapp_configs
+             ${includeInactive ? '' : 'WHERE is_active = 1'} ORDER BY created_at DESC`
+        );
+        res.json({ success: true, configs: rows.map((r) => ({ ...r, is_active: r.is_active === 1 })) });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
 };
 
+const readConfigBody = (body = {}) => ({
+    name: String(body.name || '').trim(),
+    phoneId: String(body.phoneId || '').trim(),
+    wabaId: String(body.wabaId || '').trim(),
+    accessToken: String(body.accessToken || '').trim()
+});
+
 exports.createWhatsAppConfig = async (req, res) => {
     try {
-        const { name, phoneId, wabaId, accessToken } = req.body;
+        const { name, phoneId, wabaId, accessToken } = readConfigBody(req.body);
         if (!name || !phoneId || !wabaId || !accessToken) {
             return res.status(400).json({ success: false, message: 'Name, Phone Number ID, WABA ID, and Access Token are required.' });
         }
+        if (!ID_PATTERN.test(phoneId) || !ID_PATTERN.test(wabaId)) {
+            return res.status(400).json({ success: false, message: 'Phone Number ID and WABA ID must be numeric IDs from Meta.' });
+        }
+        const check = await checkWhatsAppToken(accessToken, phoneId, wabaId);
+        if (!check.ok) return res.status(check.status).json({ success: false, message: check.message });
+
         const encryptedToken = encrypt(accessToken);
-        const [result] = await pool.query('INSERT INTO whatsapp_configs (name, phone_number_id, waba_id, access_token) VALUES (?, ?, ?, ?)', [name, phoneId, wabaId, encryptedToken]);
+        const [result] = await pool.query(
+            'INSERT INTO whatsapp_configs (name, phone_number_id, waba_id, access_token, is_active, token_updated_at) VALUES (?, ?, ?, ?, 1, NOW())',
+            [name, phoneId, wabaId, encryptedToken]
+        );
         res.status(201).json({ success: true, message: 'WhatsApp Account Config created.', configId: result.insertId });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
@@ -31,15 +55,59 @@ exports.createWhatsAppConfig = async (req, res) => {
 exports.updateWhatsAppConfig = async (req, res) => {
     try {
         const { id } = req.params;
-        const { name, phoneId, wabaId, accessToken } = req.body;
+        const { name, phoneId, wabaId, accessToken } = readConfigBody(req.body);
+        if (!name || !phoneId || !wabaId) {
+            return res.status(400).json({ success: false, message: 'Name, Phone Number ID and WABA ID are required.' });
+        }
+        if (!ID_PATTERN.test(phoneId) || !ID_PATTERN.test(wabaId)) {
+            return res.status(400).json({ success: false, message: 'Phone Number ID and WABA ID must be numeric IDs from Meta.' });
+        }
+        const [[existing]] = await pool.query('SELECT phone_number_id, waba_id, access_token FROM whatsapp_configs WHERE id = ?', [id]);
+        if (!existing) return res.status(404).json({ success: false, message: 'WhatsApp configuration not found.' });
+
+        const idsChanged = String(existing.phone_number_id) !== phoneId || String(existing.waba_id) !== wabaId;
+        if (accessToken || idsChanged) {
+            // Verify with Meta before saving: a new token must work for this number/WABA (an expired/wrong token is never saved)
+            const check = await checkWhatsAppToken(accessToken || decrypt(existing.access_token), phoneId, wabaId);
+            if (!check.ok) return res.status(check.status).json({ success: false, message: check.message });
+        }
+
         if (accessToken) {
             const encryptedToken = encrypt(accessToken);
-            await pool.query('UPDATE whatsapp_configs SET name = ?, phone_number_id = ?, waba_id = ?, access_token = ? WHERE id = ?', [name, phoneId, wabaId, encryptedToken, id]);
+            await pool.query('UPDATE whatsapp_configs SET name = ?, phone_number_id = ?, waba_id = ?, access_token = ?, token_updated_at = NOW() WHERE id = ?', [name, phoneId, wabaId, encryptedToken, id]);
         } else {
             // No new token supplied: keep the existing (encrypted) token as-is
             await pool.query('UPDATE whatsapp_configs SET name = ?, phone_number_id = ?, waba_id = ? WHERE id = ?', [name, phoneId, wabaId, id]);
         }
-        res.json({ success: true, message: 'WhatsApp Account Config updated.' });
+        res.json({ success: true, message: accessToken ? 'WhatsApp Account Config and token updated.' : 'WhatsApp Account Config updated.' });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+// PATCH /api/whatsapp/configs/:id/status  { is_active: true|false }
+exports.setWhatsAppConfigStatus = async (req, res) => {
+    try {
+        const { id } = req.params;
+        if (typeof req.body.is_active !== 'boolean') {
+            return res.status(400).json({ success: false, message: 'is_active (true/false) is required.' });
+        }
+        const [result] = await pool.query('UPDATE whatsapp_configs SET is_active = ? WHERE id = ?', [req.body.is_active ? 1 : 0, id]);
+        if (!result.affectedRows) return res.status(404).json({ success: false, message: 'WhatsApp configuration not found.' });
+        res.json({ success: true, message: req.body.is_active ? 'WhatsApp configuration activated.' : 'WhatsApp configuration deactivated.' });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+// POST /api/whatsapp/configs/:id/test  - checks whether the stored token still works (token is never returned)
+exports.testWhatsAppConfig = async (req, res) => {
+    try {
+        const [[row]] = await pool.query('SELECT phone_number_id, waba_id, access_token FROM whatsapp_configs WHERE id = ?', [req.params.id]);
+        if (!row) return res.status(404).json({ success: false, message: 'WhatsApp configuration not found.' });
+        const check = await checkWhatsAppToken(decrypt(row.access_token), row.phone_number_id, row.waba_id);
+        if (!check.ok) return res.json({ success: true, valid: false, expired: !!check.expired, message: check.message });
+        res.json({ success: true, valid: true, message: `Token is working (${check.info.display_phone_number || row.phone_number_id}).` });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -70,15 +138,18 @@ exports.getWhatsAppDetails = async (req, res) => {
         let accessToken = process.env.META_ACCESS_TOKEN;
         let wabaId = process.env.WABA_ID;
         if (configIdVal > 0) {
-            const [[config]] = await pool.query('SELECT waba_id, access_token FROM whatsapp_configs WHERE id = ?', [configIdVal]);
+            const [[config]] = await pool.query('SELECT waba_id, access_token FROM whatsapp_configs WHERE id = ? AND is_active = 1', [configIdVal]);
             if (config) {
                 accessToken = decrypt(config.access_token);
                 wabaId = config.waba_id;
             }
         }
 
-        const wabaUrl = `https://graph.facebook.com/v24.0/${wabaId}?fields=id,name,currency,timezone_id,message_template_namespace,account_review_status,business_verification_status&access_token=${accessToken}`;
-        const wabaResponse = await axios.get(wabaUrl);
+        // Token goes in the Authorization header, never in the URL (URLs end up in logs/errors)
+        const wabaResponse = await axios.get(`https://graph.facebook.com/v24.0/${wabaId}`, {
+            params: { fields: 'id,name,currency,timezone_id,message_template_namespace,account_review_status,business_verification_status' },
+            headers: { Authorization: `Bearer ${accessToken}` }
+        });
 
         res.json({
             success: true,

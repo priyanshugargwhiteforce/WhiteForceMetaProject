@@ -96,7 +96,7 @@ const AdminOverview = ({ navigate }) => {
         const data = await res.json();
         if (data.success && data.configs) {
           setConfigs(data.configs);
-          if (!selectedConfigId && data.configs.length > 0) {
+          if (data.configs.length > 0 && !data.configs.some((c) => String(c.id) === String(selectedConfigId))) {
             const firstId = String(data.configs[0].id);
             setSelectedConfigId(firstId);
             localStorage.setItem('selectedMetaConfigId', firstId);
@@ -528,7 +528,7 @@ const MetaOverviewSection = ({ navigate }) => {
         const data = await res.json();
         if (data.success && data.configs) {
           setConfigs(data.configs);
-          if (!selectedConfigId && data.configs.length > 0) {
+          if (data.configs.length > 0 && !data.configs.some((c) => String(c.id) === String(selectedConfigId))) {
             const firstId = String(data.configs[0].id);
             setSelectedConfigId(firstId);
             localStorage.setItem('selectedMetaConfigId', firstId);

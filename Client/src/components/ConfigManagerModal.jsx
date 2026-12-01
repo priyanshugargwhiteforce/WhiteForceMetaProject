@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import {
   X,
   Plus,
@@ -8,28 +8,42 @@ import {
   Globe,
   FileText,
   AlertCircle,
-  CheckCircle2
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Loader2,
+  Save
 } from 'lucide-react';
 import axios from 'axios';
 
-const ConfigManagerModal = ({ isOpen, onClose, type = 'meta', onConfigChange }) => {
+/**
+ * Add or edit a Meta / WhatsApp connection.
+ * Pass `editConfig` to edit: the token field is then optional (blank = keep the current token).
+ * The server checks every new token with Meta before saving it.
+ * Render it only while open ({open && <ConfigManagerModal .../>}) so the form starts fresh each time.
+ */
+const ConfigManagerModal = ({ isOpen, onClose, type = 'meta', onConfigChange, editConfig = null }) => {
+  const isEdit = Boolean(editConfig);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [showToken, setShowToken] = useState(false);
 
   // Form states
-  const [name, setName] = useState('');
+  const [name, setName] = useState(editConfig?.name || '');
   const [accessToken, setAccessToken] = useState('');
-  const [phoneId, setPhoneId] = useState('');
-  const [wabaId, setWabaId] = useState('');
+  const [phoneId, setPhoneId] = useState(editConfig?.phone_number_id ? String(editConfig.phone_number_id) : '');
+  const [wabaId, setWabaId] = useState(editConfig?.waba_id ? String(editConfig.waba_id) : '');
 
   const token = localStorage.getItem('token');
   const apiBase = '/api';
 
-  const handleAddConfig = async (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
     setError(null);
     setSuccess(null);
-    if (!name.trim() || !accessToken.trim()) {
+    if (!name.trim() || (!isEdit && !accessToken.trim())) {
       setError('Please fill in all required fields.');
       return;
     }
@@ -39,38 +53,42 @@ const ConfigManagerModal = ({ isOpen, onClose, type = 'meta', onConfigChange }) 
       return;
     }
 
+    setSaving(true);
     try {
-      const endpoint = type === 'meta' ? `${apiBase}/meta/configs` : `${apiBase}/whatsapp/configs`;
+      const base = type === 'meta' ? `${apiBase}/meta/configs` : `${apiBase}/whatsapp/configs`;
       const payload = type === 'meta'
-        ? { name, accessToken }
-        : { name, phoneId, wabaId, accessToken };
+        ? { name: name.trim(), accessToken: accessToken.trim() }
+        : { name: name.trim(), phoneId: phoneId.trim(), wabaId: wabaId.trim(), accessToken: accessToken.trim() };
 
-      const res = await axios.post(endpoint, payload, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = isEdit
+        ? await axios.put(`${base}/${editConfig.id}`, payload, { headers: { Authorization: `Bearer ${token}` } })
+        : await axios.post(base, payload, { headers: { Authorization: `Bearer ${token}` } });
 
       if (res.data.success) {
-        setSuccess('Configuration added successfully.');
-        setName('');
+        setSuccess(res.data.message || (isEdit ? 'Configuration updated.' : 'Configuration added successfully.'));
         setAccessToken('');
-        setPhoneId('');
-        setWabaId('');
         if (onConfigChange) onConfigChange();
         setTimeout(() => {
           onClose();
-          setSuccess(null);
         }, 1500);
       }
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to add configuration.');
+      setError(err.response?.data?.message || (isEdit ? 'Failed to update configuration.' : 'Failed to add configuration.'));
+    } finally {
+      setSaving(false);
     }
   };
 
   if (!isOpen) return null;
 
+  const label = type === 'meta' ? 'Meta Ads' : 'WhatsApp';
+
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-300">
-      <div className="bg-slate-900 border border-white/10 rounded-[2.5rem] w-full max-w-2xl overflow-hidden shadow-2xl p-8 relative max-h-[90vh] flex flex-col">
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-300 p-4"
+      onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }}
+    >
+      <div className="bg-slate-900 border border-white/10 rounded-[2.5rem] w-full max-w-2xl overflow-hidden shadow-2xl p-6 sm:p-8 relative max-h-[90vh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between pb-6 border-b border-white/5">
           <div className="flex items-center space-x-3">
@@ -79,14 +97,17 @@ const ConfigManagerModal = ({ isOpen, onClose, type = 'meta', onConfigChange }) 
             </div>
             <div>
               <h3 className="text-xl font-bold text-white">
-                Add {type === 'meta' ? 'Meta Ads' : 'WhatsApp'} Connection
+                {isEdit ? `Edit ${label} Connection` : `Add ${label} Connection`}
               </h3>
-              <p className="text-xs text-slate-400">Configure new API access credentials</p>
+              <p className="text-xs text-slate-400">
+                {isEdit ? 'Update the details or paste a new token if the old one expired' : 'Configure new API access credentials'}
+              </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-2 hover:bg-white/5 rounded-xl transition-all text-slate-400 hover:text-white"
+            disabled={saving}
+            className="p-2 hover:bg-white/5 rounded-xl transition-all text-slate-400 hover:text-white disabled:opacity-40"
           >
             <X className="w-5 h-5" />
           </button>
@@ -108,11 +129,10 @@ const ConfigManagerModal = ({ isOpen, onClose, type = 'meta', onConfigChange }) 
             </div>
           )}
 
-          {/* Add New Configuration Form */}
-          <form onSubmit={handleAddConfig} className="space-y-4 bg-white/[0.01] border border-white/5 rounded-[2rem] p-6">
+          <form onSubmit={handleSubmit} className="space-y-4 bg-white/[0.01] border border-white/5 rounded-[2rem] p-6">
             <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center">
-              <Plus className="w-4 h-4 mr-1.5 text-blue-500" />
-              Add Custom Account Connection
+              {isEdit ? <Save className="w-4 h-4 mr-1.5 text-blue-500" /> : <Plus className="w-4 h-4 mr-1.5 text-blue-500" />}
+              {isEdit ? 'Edit Account Connection' : 'Add Custom Account Connection'}
             </h4>
 
             <div className="grid gap-4">
@@ -144,6 +164,7 @@ const ConfigManagerModal = ({ isOpen, onClose, type = 'meta', onConfigChange }) 
                       <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
                       <input
                         type="text"
+                        inputMode="numeric"
                         value={phoneId}
                         onChange={(e) => setPhoneId(e.target.value)}
                         placeholder="15-digit number"
@@ -159,6 +180,7 @@ const ConfigManagerModal = ({ isOpen, onClose, type = 'meta', onConfigChange }) 
                       <Globe className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
                       <input
                         type="text"
+                        inputMode="numeric"
                         value={wabaId}
                         onChange={(e) => setWabaId(e.target.value)}
                         placeholder="15-digit ID"
@@ -172,26 +194,48 @@ const ConfigManagerModal = ({ isOpen, onClose, type = 'meta', onConfigChange }) 
               {/* Access Token */}
               <div>
                 <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
-                  System User Access Token
+                  {isEdit ? 'New Access Token (optional)' : 'System User Access Token'}
                 </label>
                 <div className="relative">
                   <Key className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
                   <input
-                    type="password"
+                    type={showToken ? 'text' : 'password'}
                     value={accessToken}
                     onChange={(e) => setAccessToken(e.target.value)}
-                    placeholder="EAA..."
-                    className="w-full bg-slate-950 border border-white/10 hover:border-white/20 focus:border-blue-500 focus:outline-none rounded-xl py-3 pl-12 pr-4 text-sm text-white transition-all font-mono"
+                    placeholder={isEdit ? 'Leave blank to keep the current token' : 'EAA...'}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="w-full bg-slate-950 border border-white/10 hover:border-white/20 focus:border-blue-500 focus:outline-none rounded-xl py-3 pl-12 pr-12 text-sm text-white transition-all font-mono"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowToken((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-white rounded-lg"
+                    title={showToken ? 'Hide token' : 'Show token'}
+                  >
+                    {showToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
+                <p className="mt-2 text-[11px] text-slate-500 leading-relaxed">
+                  {isEdit
+                    ? 'If the token expired, paste the new one here. It is checked with Meta before saving and stored encrypted. The old token is kept if this is left blank.'
+                    : 'The token is checked with Meta before saving and stored encrypted. It is never shown again.'}
+                </p>
               </div>
             </div>
 
             <button
               type="submit"
-              className="mt-4 w-full py-3 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl text-xs transition-all shadow-lg shadow-blue-600/10 flex items-center justify-center"
+              disabled={saving}
+              className="mt-4 w-full py-3 bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-bold rounded-xl text-xs transition-all shadow-lg shadow-blue-600/10 flex items-center justify-center"
             >
-              <Plus className="w-4 h-4 mr-1" /> Connect API Credentials
+              {saving ? (
+                <><Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> Verifying with Meta...</>
+              ) : isEdit ? (
+                <><Save className="w-4 h-4 mr-1" /> Save Changes</>
+              ) : (
+                <><Plus className="w-4 h-4 mr-1" /> Connect API Credentials</>
+              )}
             </button>
           </form>
         </div>

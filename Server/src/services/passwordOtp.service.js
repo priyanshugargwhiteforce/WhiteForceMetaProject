@@ -68,10 +68,15 @@ const generateCode = () => {
 /** Accepts "k7qm-4x9p", "K7QM 4X9P" etc. */
 const normalizeCode = (input) => String(input || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
+const getJwtSecret = () => {
+    if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is not configured.');
+    return process.env.JWT_SECRET;
+};
+
 const formatCode = (code) => `${code.slice(0, 4)}-${code.slice(4)}`;
 
 const hashCode = (purpose, userId, code) => crypto
-    .createHmac('sha256', process.env.JWT_SECRET || 'password-otp')
+    .createHmac('sha256', getJwtSecret())
     .update(`${purpose}:${userId}:${code}`)
     .digest('hex');
 

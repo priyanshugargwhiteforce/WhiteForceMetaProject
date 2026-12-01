@@ -1,17 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import axios from 'axios';
 import {
   MessageCircle,
   Plus,
-  Trash2,
   Phone,
   Globe,
   Key,
-  Hash,
-  AlertCircle
+  AlertCircle,
+  Clock
 } from 'lucide-react';
 import ConfigManagerModal from './ConfigManagerModal';
+import { StatusBadge, ConfigCardActions, TokenDate } from './ConfigCardControls';
 
 const WhatsAppSettings = () => {
   const { token } = useAuth();
@@ -19,16 +19,22 @@ const WhatsAppSettings = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editConfig, setEditConfig] = useState(null);
 
-  useEffect(() => {
+  const openAdd = () => { setEditConfig(null); setIsModalOpen(true); };
+  const openEdit = (config) => { setEditConfig(config); setIsModalOpen(true); };
+  const closeModal = () => { setIsModalOpen(false); setEditConfig(null); };
+  const notifyChanged = () => {
     fetchConfigs();
-  }, []);
+    window.dispatchEvent(new CustomEvent('config-changed', { detail: { type: 'whatsapp' } }));
+  };
 
   const fetchConfigs = async () => {
     setLoading(true);
     setError(null);
     try {
-      const response = await axios.get('/api/whatsapp/configs', {
+      // all=1: Settings also lists deactivated numbers
+      const response = await axios.get('/api/whatsapp/configs?all=1', {
         headers: { Authorization: `Bearer ${token}` }
       });
       setConfigs(response.data.configs || []);
@@ -39,6 +45,11 @@ const WhatsAppSettings = () => {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    fetchConfigs();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleDelete = async (id) => {
     if (!window.confirm('Are you sure you want to delete this configuration? This will clear its local cache.')) return;
@@ -57,7 +68,7 @@ const WhatsAppSettings = () => {
   return (
     <div className="p-4 md:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
       {/* Header */}
-      <div className="flex justify-between items-center bg-[var(--bg-secondary)] p-6 rounded-3xl border border-[var(--border-color)] shadow-sm">
+      <div className="flex flex-col sm:flex-row gap-4 justify-between sm:items-center bg-[var(--bg-secondary)] p-6 rounded-3xl border border-[var(--border-color)] shadow-sm">
         <div>
           <h1 className="text-2xl font-bold text-[var(--text-primary)] flex items-center gap-2">
             <MessageCircle className="w-6 h-6 text-green-500" />
@@ -66,8 +77,8 @@ const WhatsAppSettings = () => {
           <p className="text-[var(--text-secondary)] mt-1 text-xs">Configure and manage WhatsApp Cloud API setups for multiple phone numbers and WABAs.</p>
         </div>
         <button
-          onClick={() => setIsModalOpen(true)}
-          className="flex items-center gap-1.5 px-5 py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-green-500/20"
+          onClick={openAdd}
+          className="flex items-center justify-center gap-1.5 px-5 py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-green-500/20"
         >
           <Plus className="w-4.5 h-4.5" />
           <span>Add WhatsApp Configuration</span>
@@ -101,42 +112,48 @@ const WhatsAppSettings = () => {
             {configs.map((config) => (
               <div
                 key={config.id}
-                className="bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-2xl p-6 flex flex-col justify-between hover:bg-[var(--bg-tertiary)] transition-all group"
+                className={`bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-2xl p-5 sm:p-6 flex flex-col justify-between hover:bg-[var(--bg-tertiary)] transition-all group ${config.is_active ? '' : 'opacity-70'}`}
               >
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center space-x-3.5">
-                    <div className="w-12 h-12 bg-green-500/10 rounded-2xl flex items-center justify-center text-green-500 font-bold text-base shadow-sm border border-green-500/10">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-center space-x-3.5 min-w-0">
+                    <div className={`w-12 h-12 shrink-0 rounded-2xl flex items-center justify-center font-bold text-base shadow-sm border ${config.is_active ? 'bg-green-500/10 text-green-500 border-green-500/10' : 'bg-slate-500/10 text-slate-400 border-slate-500/10'}`}>
                       {config.name.substring(0, 2).toUpperCase()}
                     </div>
-                    <div>
-                      <h4 className="text-sm font-bold text-[var(--text-primary)]">{config.name}</h4>
-                      <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">Configured Account</span>
+                    <div className="min-w-0">
+                      <h4 className="text-sm font-bold text-[var(--text-primary)] truncate">{config.name}</h4>
+                      <div className="mt-1"><StatusBadge active={config.is_active} /></div>
                     </div>
                   </div>
-                  <button
-                    onClick={() => handleDelete(config.id)}
-                    className="p-2 hover:bg-red-500/10 rounded-xl text-slate-400 hover:text-red-500 transition-all border border-transparent"
-                    title="Delete Connection"
-                  >
-                    <Trash2 className="w-4.5 h-4.5" />
-                  </button>
+                  <ConfigCardActions
+                    type="whatsapp"
+                    config={config}
+                    token={token}
+                    onEdit={openEdit}
+                    onDelete={handleDelete}
+                    onChanged={notifyChanged}
+                  />
                 </div>
 
                 <div className="mt-6 space-y-3 pt-4 border-t border-[var(--border-color)]">
-                  <div className="flex items-center text-xs text-[var(--text-secondary)]">
-                    <Phone className="w-4 h-4 mr-2 text-green-500/70" />
-                    <span className="font-semibold mr-1.5 uppercase text-[9px] tracking-wider w-24">Phone Number ID:</span>
-                    <span className="font-mono font-medium text-[var(--text-primary)]">{config.phone_number_id}</span>
+                  <div className="flex items-center text-xs text-[var(--text-secondary)] min-w-0">
+                    <Phone className="w-4 h-4 mr-2 shrink-0 text-green-500/70" />
+                    <span className="font-semibold mr-1.5 uppercase text-[9px] tracking-wider w-24 shrink-0">Phone Number ID:</span>
+                    <span className="font-mono font-medium text-[var(--text-primary)] truncate">{config.phone_number_id}</span>
+                  </div>
+                  <div className="flex items-center text-xs text-[var(--text-secondary)] min-w-0">
+                    <Globe className="w-4 h-4 mr-2 shrink-0 text-emerald-500/70" />
+                    <span className="font-semibold mr-1.5 uppercase text-[9px] tracking-wider w-24 shrink-0">WABA ID:</span>
+                    <span className="font-mono font-medium text-[var(--text-primary)] truncate">{config.waba_id}</span>
                   </div>
                   <div className="flex items-center text-xs text-[var(--text-secondary)]">
-                    <Globe className="w-4 h-4 mr-2 text-emerald-500/70" />
-                    <span className="font-semibold mr-1.5 uppercase text-[9px] tracking-wider w-24">WABA ID:</span>
-                    <span className="font-mono font-medium text-[var(--text-primary)]">{config.waba_id}</span>
+                    <Key className="w-4 h-4 mr-2 shrink-0 text-yellow-500/70" />
+                    <span className="font-semibold mr-1.5 uppercase text-[9px] tracking-wider w-24 shrink-0">Access Token:</span>
+                    <span className="text-[10px] text-[var(--text-secondary)] font-mono">{config.is_active ? 'Masked & Encrypted' : 'Not in use (inactive)'}</span>
                   </div>
                   <div className="flex items-center text-xs text-[var(--text-secondary)]">
-                    <Key className="w-4 h-4 mr-2 text-yellow-500/70" />
-                    <span className="font-semibold mr-1.5 uppercase text-[9px] tracking-wider w-24">Access Token:</span>
-                    <span className="text-[10px] text-[var(--text-secondary)] font-mono">Masked & Active</span>
+                    <Clock className="w-4 h-4 mr-2 shrink-0 text-blue-500/70" />
+                    <span className="font-semibold mr-1.5 uppercase text-[9px] tracking-wider w-24 shrink-0">Token Updated:</span>
+                    <span className="text-[10px] text-[var(--text-secondary)]"><TokenDate value={config.token_updated_at} /></span>
                   </div>
                 </div>
               </div>
@@ -146,15 +163,15 @@ const WhatsAppSettings = () => {
       </div>
 
       {/* WhatsApp configurations manager modal */}
-      <ConfigManagerModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        type="whatsapp"
-        onConfigChange={() => {
-          fetchConfigs();
-          window.dispatchEvent(new CustomEvent('config-changed', { detail: { type: 'whatsapp' } }));
-        }}
-      />
+      {isModalOpen && (
+        <ConfigManagerModal
+          isOpen={isModalOpen}
+          onClose={closeModal}
+          type="whatsapp"
+          editConfig={editConfig}
+          onConfigChange={notifyChanged}
+        />
+      )}
     </div>
   );
 };

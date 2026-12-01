@@ -1,18 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import axios from 'axios';
 import {
-  Settings,
   Plus,
-  Trash2,
   Database,
-  FileText,
   Key,
-  Shield,
-  CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  Clock
 } from 'lucide-react';
 import ConfigManagerModal from './ConfigManagerModal';
+import { StatusBadge, ConfigCardActions, TokenDate } from './ConfigCardControls';
 
 const MetaSettings = () => {
   const { token } = useAuth();
@@ -20,16 +17,22 @@ const MetaSettings = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editConfig, setEditConfig] = useState(null);
 
-  useEffect(() => {
+  const openAdd = () => { setEditConfig(null); setIsModalOpen(true); };
+  const openEdit = (config) => { setEditConfig(config); setIsModalOpen(true); };
+  const closeModal = () => { setIsModalOpen(false); setEditConfig(null); };
+  const notifyChanged = () => {
     fetchConfigs();
-  }, []);
+    window.dispatchEvent(new CustomEvent('config-changed', { detail: { type: 'meta' } }));
+  };
 
   const fetchConfigs = async () => {
     setLoading(true);
     setError(null);
     try {
-      const response = await axios.get('/api/meta/configs', {
+      // all=1: Settings also lists deactivated accounts
+      const response = await axios.get('/api/meta/configs?all=1', {
         headers: { Authorization: `Bearer ${token}` }
       });
       setConfigs(response.data.configs || []);
@@ -40,6 +43,11 @@ const MetaSettings = () => {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    fetchConfigs();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleDelete = async (id) => {
     if (!window.confirm('Are you sure you want to delete this configuration? This will clear its local cache.')) return;
@@ -58,7 +66,7 @@ const MetaSettings = () => {
   return (
     <div className="p-4 md:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
       {/* Header */}
-      <div className="flex justify-between items-center bg-[var(--bg-secondary)] p-6 rounded-3xl border border-[var(--border-color)] shadow-sm">
+      <div className="flex flex-col sm:flex-row gap-4 justify-between sm:items-center bg-[var(--bg-secondary)] p-6 rounded-3xl border border-[var(--border-color)] shadow-sm">
         <div>
           <h1 className="text-2xl font-bold text-[var(--text-primary)] flex items-center gap-2">
             <Database className="w-6 h-6 text-blue-500" />
@@ -67,8 +75,8 @@ const MetaSettings = () => {
           <p className="text-[var(--text-secondary)] mt-1 text-xs">Configure and manage Facebook Ad credentials for multi-account tracking.</p>
         </div>
         <button
-          onClick={() => setIsModalOpen(true)}
-          className="flex items-center gap-1.5 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-blue-500/20"
+          onClick={openAdd}
+          className="flex items-center justify-center gap-1.5 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-blue-500/20"
         >
           <Plus className="w-4.5 h-4.5" />
           <span>Add Meta Account</span>
@@ -102,27 +110,35 @@ const MetaSettings = () => {
             {configs.map((config) => (
               <div
                 key={config.id}
-                className="flex items-center justify-between p-5 bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-2xl transition-all"
+                className={`flex flex-wrap items-center justify-between gap-3 p-5 bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-2xl transition-all ${config.is_active ? '' : 'opacity-70'}`}
               >
-                <div className="flex items-center space-x-4">
-                  <div className="w-12 h-12 bg-blue-500/10 rounded-2xl flex items-center justify-center text-blue-500 font-bold text-base shadow-sm border border-blue-500/10">
+                <div className="flex items-center space-x-4 min-w-0">
+                  <div className={`w-12 h-12 shrink-0 rounded-2xl flex items-center justify-center font-bold text-base shadow-sm border ${config.is_active ? 'bg-blue-500/10 text-blue-500 border-blue-500/10' : 'bg-slate-500/10 text-slate-400 border-slate-500/10'}`}>
                     {config.name.substring(0, 2).toUpperCase()}
                   </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-[var(--text-primary)]">{config.name}</h4>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="text-sm font-bold text-[var(--text-primary)] truncate">{config.name}</h4>
+                      <StatusBadge active={config.is_active} />
+                    </div>
                     <div className="flex items-center gap-1.5 mt-1">
-                      <Key className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                      <span className="text-[10px] font-mono text-[var(--text-secondary)]">Token Active</span>
+                      <Key className="w-3.5 h-3.5 shrink-0 text-[var(--text-secondary)]" />
+                      <span className="text-[10px] font-mono text-[var(--text-secondary)]">{config.is_active ? 'Token in use' : 'Token not in use'}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <Clock className="w-3.5 h-3.5 shrink-0 text-[var(--text-secondary)]" />
+                      <span className="text-[10px] text-[var(--text-secondary)]">Token updated: <TokenDate value={config.token_updated_at} /></span>
                     </div>
                   </div>
                 </div>
-                <button
-                  onClick={() => handleDelete(config.id)}
-                  className="p-2 hover:bg-red-500/10 rounded-xl text-slate-400 hover:text-red-500 transition-all border border-transparent hover:border-red-500/10"
-                  title="Delete Connection"
-                >
-                  <Trash2 className="w-4.5 h-4.5" />
-                </button>
+                <ConfigCardActions
+                  type="meta"
+                  config={config}
+                  token={token}
+                  onEdit={openEdit}
+                  onDelete={handleDelete}
+                  onChanged={notifyChanged}
+                />
               </div>
             ))}
           </div>
@@ -130,15 +146,15 @@ const MetaSettings = () => {
       </div>
 
       {/* Account credentials manager modal */}
-      <ConfigManagerModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        type="meta"
-        onConfigChange={() => {
-          fetchConfigs();
-          window.dispatchEvent(new CustomEvent('config-changed', { detail: { type: 'meta' } }));
-        }}
-      />
+      {isModalOpen && (
+        <ConfigManagerModal
+          isOpen={isModalOpen}
+          onClose={closeModal}
+          type="meta"
+          editConfig={editConfig}
+          onConfigChange={notifyChanged}
+        />
+      )}
     </div>
   );
 };

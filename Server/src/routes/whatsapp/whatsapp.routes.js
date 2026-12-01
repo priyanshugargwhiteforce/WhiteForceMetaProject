@@ -6,7 +6,7 @@ const whatsappTemplatesController = require('../../controllers/whatsapp/whatsapp
 const whatsappContactsController = require('../../controllers/whatsapp/whatsapp-contacts.controller');
 const whatsappCampaignsController = require('../../controllers/whatsapp/whatsapp-campaigns.controller');
 const whatsappCallsController = require('../../controllers/whatsapp/whatsapp-calls.controller');
-const { protect, authorizeWhatsapp } = require('../../middlewares/auth.middleware');
+const { protect, authorize, authorizeWhatsapp } = require('../../middlewares/auth.middleware');
 
 // Public Webhook endpoints (No protect middleware) - Handled by Webhook Dispatcher
 // OLD webhook (previous Meta account) - disabled, replaced by Webhook v2 below.
@@ -22,14 +22,46 @@ router.post('/webhook-v2', whatsappWebhookV2Controller.receiveWebhookV2);
 // --- External In-House App Tracking APIs (x-internal-api-key) ---
 const whatsappExternalController = require('../../controllers/whatsapp/whatsapp-external.controller');
 
+// The key comes only from INTERNAL_API_KEY in .env (no hardcoded fallback: the repo is public).
+// Repeated wrong keys from one IP are blocked for 10 minutes (brute-force protection).
+const crypto = require('crypto');
+const { getClientIp } = require('../../middlewares/apiClientAuth.middleware');
+const EXTERNAL_KEY_FAIL_LIMIT = 20;
+const EXTERNAL_KEY_FAIL_WINDOW_MS = 10 * 60 * 1000;
+const externalKeyFailures = new Map(); // ip -> { windowStart, count }
+setInterval(() => {
+    const now = Date.now();
+    for (const [ip, v] of externalKeyFailures) if (now - v.windowStart > EXTERNAL_KEY_FAIL_WINDOW_MS) externalKeyFailures.delete(ip);
+}, 60000).unref();
+
+const keyMatches = (provided, expected) => {
+    if (typeof provided !== 'string' || !provided || !expected) return false;
+    const a = crypto.createHash('sha256').update(provided).digest();
+    const b = crypto.createHash('sha256').update(expected).digest();
+    return crypto.timingSafeEqual(a, b);
+};
+
 const validateExternalApiKey = (req, res, next) => {
-    const apiKey = req.headers['x-internal-api-key'];
-    const expectedKey = process.env.INTERNAL_API_KEY || 'whiteforceadmanager2026garg18';
-    
-    if (!apiKey || apiKey !== expectedKey) {
+    const expectedKey = (process.env.INTERNAL_API_KEY || '').trim();
+    if (!expectedKey) {
+        console.error('[External API] INTERNAL_API_KEY is not set in .env - legacy external endpoints are disabled.');
+        return res.status(503).json({ success: false, message: 'External API is not configured.' });
+    }
+
+    const ip = getClientIp(req);
+    const now = Date.now();
+    const failures = externalKeyFailures.get(ip);
+    if (failures && failures.count >= EXTERNAL_KEY_FAIL_LIMIT && now - failures.windowStart <= EXTERNAL_KEY_FAIL_WINDOW_MS) {
+        return res.status(429).json({ success: false, message: 'Too many failed attempts. Try again later.' });
+    }
+
+    if (!keyMatches(req.headers['x-internal-api-key'], expectedKey)) {
+        if (!failures || now - failures.windowStart > EXTERNAL_KEY_FAIL_WINDOW_MS) externalKeyFailures.set(ip, { windowStart: now, count: 1 });
+        else failures.count += 1;
         return res.status(401).json({ success: false, message: 'Unauthorized: Invalid API Key.' });
     }
-    
+    externalKeyFailures.delete(ip);
+
     const sourceApp = req.body?.source_app || req.query?.source_app;
     if (!sourceApp) {
         return res.status(400).json({ success: false, message: 'Invalid or missing source_app.' });
@@ -54,10 +86,13 @@ router.use(protect);
 router.use(authorizeWhatsapp);
 
 // WhatsApp configurations management routes
+// Read: anyone with WhatsApp access (dropdowns). Changes: Admin only (Settings > WhatsApp).
 router.get('/configs', whatsappController.getWhatsAppConfigs);
-router.post('/configs', whatsappController.createWhatsAppConfig);
-router.put('/configs/:id', whatsappController.updateWhatsAppConfig);
-router.delete('/configs/:id', whatsappController.deleteWhatsAppConfig);
+router.post('/configs', authorize('admin'), whatsappController.createWhatsAppConfig);
+router.put('/configs/:id', authorize('admin'), whatsappController.updateWhatsAppConfig);
+router.patch('/configs/:id/status', authorize('admin'), whatsappController.setWhatsAppConfigStatus);
+router.post('/configs/:id/test', authorize('admin'), whatsappController.testWhatsAppConfig);
+router.delete('/configs/:id', authorize('admin'), whatsappController.deleteWhatsAppConfig);
 
 // Protected WhatsApp Account and Sender endpoints
 router.get('/details', whatsappController.getWhatsAppDetails);

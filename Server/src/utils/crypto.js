@@ -10,7 +10,8 @@ const ENCRYPTED_FORMAT = /^[0-9a-f]{32}:[0-9a-f]+$/i;
 // Key is derived from the server's JWT secret (ENCRYPTION_KEY only if explicitly set).
 // NOTE: Changing JWT_SECRET will make previously stored tokens undecryptable.
 const getEncryptionKey = () => {
-    const key = process.env.ENCRYPTION_KEY || process.env.JWT_SECRET || 'fallback-key-32-chars-long-minimum-jwt-secret';
+    const key = process.env.ENCRYPTION_KEY || process.env.JWT_SECRET;
+    if (!key) throw new Error('JWT_SECRET (or ENCRYPTION_KEY) is not configured - cannot encrypt/decrypt tokens.');
     // Must be 32 bytes for aes-256-cbc. Hash it to ensure exactly 32 bytes.
     return crypto.createHash('sha256').update(key).digest();
 };

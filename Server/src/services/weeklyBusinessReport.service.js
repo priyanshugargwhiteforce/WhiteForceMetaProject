@@ -178,7 +178,7 @@ async function getWeeklyReportMetrics() {
         return leadAction ? parseInt(leadAction.value || 0) : 0;
     }
 
-    const [metaConfigs] = await pool.query('SELECT id, access_token FROM meta_configs');
+    const [metaConfigs] = await pool.query('SELECT id, access_token FROM meta_configs WHERE is_active = 1');
     const accountMetricsMap = {};
 
     for (const cfg of metaConfigs) {

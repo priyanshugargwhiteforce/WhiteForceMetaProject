@@ -1,12 +1,19 @@
 const metaService = require('../services/meta.service');
 const { pool } = require('../config/db');
-const { encrypt } = require('../utils/crypto');
+const { encrypt, decrypt } = require('../utils/crypto');
 
 // Configs CRUD
+const { checkMetaAdsToken } = require('../utils/metaTokenCheck');
+
+// ?all=1 (admin only, used by Settings) also returns deactivated configs; everyone else gets active ones only.
 exports.getMetaConfigs = async (req, res) => {
     try {
-        const [rows] = await pool.query('SELECT id, name, created_at FROM meta_configs ORDER BY created_at DESC');
-        res.json({ success: true, configs: rows });
+        const includeInactive = req.query.all === '1' && req.user?.role === 'admin';
+        const [rows] = await pool.query(
+            `SELECT id, name, is_active, token_updated_at, created_at, updated_at FROM meta_configs
+             ${includeInactive ? '' : 'WHERE is_active = 1'} ORDER BY created_at DESC`
+        );
+        res.json({ success: true, configs: rows.map((r) => ({ ...r, is_active: r.is_active === 1 })) });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -14,12 +21,19 @@ exports.getMetaConfigs = async (req, res) => {
 
 exports.createMetaConfig = async (req, res) => {
     try {
-        const { name, accessToken } = req.body;
+        const name = String(req.body.name || '').trim();
+        const accessToken = String(req.body.accessToken || '').trim();
         if (!name || !accessToken) {
             return res.status(400).json({ success: false, message: 'Name and Access Token are required.' });
         }
+        const check = await checkMetaAdsToken(accessToken);
+        if (!check.ok) return res.status(check.status).json({ success: false, message: check.message });
+
         const encryptedToken = encrypt(accessToken);
-        const [result] = await pool.query('INSERT INTO meta_configs (name, access_token) VALUES (?, ?)', [name, encryptedToken]);
+        const [result] = await pool.query(
+            'INSERT INTO meta_configs (name, access_token, is_active, token_updated_at) VALUES (?, ?, 1, NOW())',
+            [name, encryptedToken]
+        );
         res.status(201).json({ success: true, message: 'Meta Account Config created.', configId: result.insertId });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
@@ -29,15 +43,52 @@ exports.createMetaConfig = async (req, res) => {
 exports.updateMetaConfig = async (req, res) => {
     try {
         const { id } = req.params;
-        const { name, accessToken } = req.body;
+        const name = String(req.body.name || '').trim();
+        const accessToken = String(req.body.accessToken || '').trim();
+        if (!name) return res.status(400).json({ success: false, message: 'Name is required.' });
+
+        const [[existing]] = await pool.query('SELECT id FROM meta_configs WHERE id = ?', [id]);
+        if (!existing) return res.status(404).json({ success: false, message: 'Meta configuration not found.' });
+
         if (accessToken) {
+            // Verify the new token with Meta before replacing the old one (an expired/wrong token is never saved)
+            const check = await checkMetaAdsToken(accessToken);
+            if (!check.ok) return res.status(check.status).json({ success: false, message: check.message });
             const encryptedToken = encrypt(accessToken);
-            await pool.query('UPDATE meta_configs SET name = ?, access_token = ? WHERE id = ?', [name, encryptedToken, id]);
+            await pool.query('UPDATE meta_configs SET name = ?, access_token = ?, token_updated_at = NOW() WHERE id = ?', [name, encryptedToken, id]);
         } else {
             // No new token supplied: keep the existing (encrypted) token as-is
             await pool.query('UPDATE meta_configs SET name = ? WHERE id = ?', [name, id]);
         }
-        res.json({ success: true, message: 'Meta Account Config updated.' });
+        res.json({ success: true, message: accessToken ? 'Meta Account Config and token updated.' : 'Meta Account Config updated.' });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+// PATCH /api/meta/configs/:id/status  { is_active: true|false }
+exports.setMetaConfigStatus = async (req, res) => {
+    try {
+        const { id } = req.params;
+        if (typeof req.body.is_active !== 'boolean') {
+            return res.status(400).json({ success: false, message: 'is_active (true/false) is required.' });
+        }
+        const [result] = await pool.query('UPDATE meta_configs SET is_active = ? WHERE id = ?', [req.body.is_active ? 1 : 0, id]);
+        if (!result.affectedRows) return res.status(404).json({ success: false, message: 'Meta configuration not found.' });
+        res.json({ success: true, message: req.body.is_active ? 'Meta configuration activated.' : 'Meta configuration deactivated.' });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+// POST /api/meta/configs/:id/test  - checks whether the stored token still works (token is never returned)
+exports.testMetaConfig = async (req, res) => {
+    try {
+        const [[row]] = await pool.query('SELECT access_token FROM meta_configs WHERE id = ?', [req.params.id]);
+        if (!row) return res.status(404).json({ success: false, message: 'Meta configuration not found.' });
+        const check = await checkMetaAdsToken(decrypt(row.access_token));
+        if (!check.ok) return res.json({ success: true, valid: false, expired: !!check.expired, message: check.message });
+        res.json({ success: true, valid: true, message: `Token is working (${check.info.name || check.info.id}).` });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }

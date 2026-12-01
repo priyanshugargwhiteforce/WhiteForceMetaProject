@@ -66,7 +66,7 @@ const PageTracker = () => {
         });
         if (res.data.success && res.data.configs) {
           setConfigs(res.data.configs);
-          if (!selectedConfigId && res.data.configs.length > 0) {
+          if (res.data.configs.length > 0 && !res.data.configs.some((c) => String(c.id) === String(selectedConfigId))) {
             const firstId = String(res.data.configs[0].id);
             setSelectedConfigId(firstId);
             localStorage.setItem('selectedMetaConfigId', firstId);

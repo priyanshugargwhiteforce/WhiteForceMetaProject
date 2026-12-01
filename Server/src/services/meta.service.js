@@ -11,7 +11,12 @@ const getDecryptedAccessToken = async (configId) => {
     let token = process.env.META_ACCESS_TOKEN;
     const configIdVal = configId ? parseInt(configId) : 0;
     if (configIdVal > 0) {
-        const [[config]] = await pool.query('SELECT access_token FROM meta_configs WHERE id = ?', [configIdVal]);
+        const [[config]] = await pool.query('SELECT name, access_token, is_active FROM meta_configs WHERE id = ?', [configIdVal]);
+        if (config && config.is_active !== 1) {
+            const err = new Error(`Meta configuration "${config.name}" is deactivated. Activate it in Settings > Meta or select another account.`);
+            err.statusCode = 403;
+            throw err;
+        }
         if (config) {
             token = decrypt(config.access_token);
         } else {

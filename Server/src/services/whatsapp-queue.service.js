@@ -376,7 +376,8 @@ const whatsappWorker = new Worker('whatsapp-campaigns', async (job) => {
       errorMsg.includes("does not exist") ||
       errorMsg.includes("permissions") ||
       errorMsg.includes("validation") ||
-      errorMsg.includes("Missing WhatsApp configuration credentials");
+      errorMsg.includes("Missing WhatsApp configuration credentials") ||
+      errorMsg.includes("is deactivated");
 
     if (isLastAttempt || isValidationOrConfigError) {
       // Mark final failure

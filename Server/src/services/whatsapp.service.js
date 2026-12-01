@@ -15,7 +15,12 @@ const isStale = (syncedAt) => {
 const resolveWhatsAppConfig = async (configId) => {
     const configIdVal = configId ? parseInt(configId) : 0;
     if (configIdVal > 0) {
-        const [[config]] = await pool.query('SELECT phone_number_id, waba_id, access_token FROM whatsapp_configs WHERE id = ?', [configIdVal]);
+        const [[config]] = await pool.query('SELECT name, phone_number_id, waba_id, access_token, is_active FROM whatsapp_configs WHERE id = ?', [configIdVal]);
+        if (config && config.is_active !== 1) {
+            const err = new Error(`WhatsApp configuration "${config.name}" is deactivated. Activate it in Settings > WhatsApp or select another number.`);
+            err.statusCode = 403;
+            throw err;
+        }
         if (config) {
             return {
                 token: decrypt(config.access_token),
@@ -31,7 +36,7 @@ const resolveWhatsAppConfig = async (configId) => {
     if (!process.env.META_ACCESS_TOKEN || process.env.META_ACCESS_TOKEN.trim() === '') {
         if (process.env.WABA_ID) {
             const [[matchedConfig]] = await pool.query(
-                'SELECT id, phone_number_id, waba_id, access_token FROM whatsapp_configs WHERE waba_id = ?',
+                'SELECT id, phone_number_id, waba_id, access_token FROM whatsapp_configs WHERE waba_id = ? AND is_active = 1',
                 [process.env.WABA_ID]
             );
             if (matchedConfig) {
@@ -44,7 +49,7 @@ const resolveWhatsAppConfig = async (configId) => {
             }
         }
 
-        const [[firstConfig]] = await pool.query('SELECT id, phone_number_id, waba_id, access_token FROM whatsapp_configs ORDER BY id ASC LIMIT 1');
+        const [[firstConfig]] = await pool.query('SELECT id, phone_number_id, waba_id, access_token FROM whatsapp_configs WHERE is_active = 1 ORDER BY id ASC LIMIT 1');
         if (firstConfig) {
             return {
                 token: decrypt(firstConfig.access_token),
@@ -346,7 +351,7 @@ const downloadAndSaveWhatsAppAudio = async (mediaId, phoneId) => {
         let token = process.env.META_ACCESS_TOKEN;
         if (phoneId) {
             const [[config]] = await pool.query(
-                'SELECT access_token FROM whatsapp_configs WHERE phone_number_id = ? LIMIT 1',
+                'SELECT access_token FROM whatsapp_configs WHERE phone_number_id = ? AND is_active = 1 LIMIT 1',
                 [phoneId]
             );
             if (config?.access_token) {

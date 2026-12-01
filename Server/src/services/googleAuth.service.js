@@ -2,6 +2,11 @@ const axios = require('axios');
 const jwt = require('jsonwebtoken');
 const GoogleAccount = require('../models/googleAccount.model');
 
+const getJwtSecret = () => {
+    if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is not configured.');
+    return process.env.JWT_SECRET;
+};
+
 const getOAuthCredentials = () => {
     const clientId = process.env.GOOGLE_CLIENT_ID;
     const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
@@ -18,7 +23,7 @@ const getOAuthCredentials = () => {
  * Generate a signed state token for CSRF protection tied to the initiating user
  */
 const generateOAuthState = (userId) => {
-    const secret = process.env.JWT_SECRET || 'fallback_secret';
+    const secret = getJwtSecret();
     return jwt.sign(
         { userId, nonce: Math.random().toString(36).substring(2) },
         secret,
@@ -31,7 +36,7 @@ const generateOAuthState = (userId) => {
  */
 const verifyOAuthState = (state) => {
     try {
-        const secret = process.env.JWT_SECRET || 'fallback_secret';
+        const secret = getJwtSecret();
         const decoded = jwt.verify(state, secret);
         return decoded;
     } catch (err) {

@@ -6,7 +6,7 @@
  *   1. WABA-level `override_callback_uri` on /{waba_id}/subscribed_apps  -> auto-removed + alert
  *   2. Unknown apps subscribed to the WABA                               -> alert
  *   3. Phone-number-level webhook override                               -> alert
- *   4. App callback URL differs from WEBHOOK_GUARD_EXPECTED_APP_URL       -> alert
+ *   4. App callback URL differs from the expected Webhook v2 URL          -> alert
  *
  * Env (all optional):
  *   WEBHOOK_GUARD_ENABLED=false                  disable the guard
@@ -14,7 +14,8 @@
  *   WEBHOOK_GUARD_AUTO_FIX=false                 only alert, do not remove overrides
  *   WEBHOOK_GUARD_ALLOWED_OVERRIDE_URLS=a,b      override URLs that are legitimate
  *   WEBHOOK_GUARD_ALLOWED_APP_IDS=id1,id2        app IDs allowed to be subscribed (default: app of the stored token)
- *   WEBHOOK_GUARD_EXPECTED_APP_URL=https://...   expected app callback URL
+ *   WEBHOOK_GUARD_EXPECTED_APP_URL=https://...   expected app callback URL(s), comma separated
+ *                                                (default: DEFAULT_EXPECTED_APP_URL = Webhook v2)
  *   WEBHOOK_GUARD_ALERT_EMAILS=a@x.com,b@y.com   alert recipients (default: active admin users)
  */
 const cron = require('node-cron');
@@ -29,6 +30,10 @@ const REQUEST_TIMEOUT_MS = 20000;
 const ALERT_THROTTLE_MS = 30 * 60 * 1000;        // same incident: max 1 email / 30 min
 const ERROR_ALERT_THROTTLE_MS = 6 * 60 * 60 * 1000; // "guard cannot check": max 1 email / 6 h
 
+// The app callback URL that Meta must use: Webhook v2 (the old /api/whatsapp/webhook route is disabled)
+const DEFAULT_EXPECTED_APP_URL = 'https://wfadmanager.astro-buddy.in/api/whatsapp/webhook-v2';
+const OLD_WEBHOOK_PATH = /\/api\/whatsapp\/webhook\/*$/i;
+
 const lastAlertAt = new Map();
 let isRunning = false;
 
@@ -38,6 +43,14 @@ const isAllowedOverride = (uri) =>
     listEnv('WEBHOOK_GUARD_ALLOWED_OVERRIDE_URLS').map(normalizeUrl).includes(normalizeUrl(uri));
 const escapeHtml = (s) =>
     String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Expected app callback URL(s). An old ".../api/whatsapp/webhook" value left in .env is read as
+// ".../api/whatsapp/webhook-v2", because the old route no longer exists and can never be correct.
+const getExpectedAppUrls = () => {
+    const configured = listEnv('WEBHOOK_GUARD_EXPECTED_APP_URL');
+    const urls = (configured.length ? configured : [DEFAULT_EXPECTED_APP_URL])
+        .map((u) => (OLD_WEBHOOK_PATH.test(u) ? u.replace(OLD_WEBHOOK_PATH, '/api/whatsapp/webhook-v2') : u));
+    return [...new Set(urls.map(normalizeUrl))];
+};
 const metaErrorMessage = (err) => err.response?.data?.error?.message || err.message;
 
 const shouldAlert = (key, throttleMs) => {
@@ -183,7 +196,7 @@ const checkWaba = async (wabaId, configId, phoneIds) => {
     }
 
     // 3 & 4. Phone-number-level override and app callback URL
-    const expectedAppUrl = process.env.WEBHOOK_GUARD_EXPECTED_APP_URL;
+    const expectedAppUrls = getExpectedAppUrls();
     for (const phoneId of phoneIds) {
         try {
             const { data: phone } = await axios.get(`${GRAPH}/${phoneId}`, {
@@ -203,12 +216,12 @@ const checkWaba = async (wabaId, configId, phoneIds) => {
                 issues.push('phone-override');
             }
 
-            if (expectedAppUrl && wc.application && normalizeUrl(wc.application) !== normalizeUrl(expectedAppUrl)) {
+            if (wc.application && !expectedAppUrls.includes(normalizeUrl(wc.application))) {
                 if (shouldAlert(`appurl:${phoneId}:${wc.application}`, ALERT_THROTTLE_MS)) {
                     await sendAlert('WhatsApp app webhook callback URL changed', [
                         `Phone Number ID: ${phoneId}`,
                         `Current app callback URL: ${wc.application}`,
-                        `Expected: ${expectedAppUrl}`,
+                        `Expected: ${expectedAppUrls.join(' or ')}`,
                         'Check the Webhooks settings of the Meta app in developers.facebook.com.'
                     ]);
                 }
@@ -226,7 +239,8 @@ const runWebhookGuard = async () => {
     if (isRunning) return;
     isRunning = true;
     try {
-        const [configs] = await pool.query('SELECT id, waba_id, phone_number_id FROM whatsapp_configs ORDER BY id ASC');
+        // Deactivated configs are skipped (their token is not used anywhere while inactive)
+        const [configs] = await pool.query('SELECT id, waba_id, phone_number_id FROM whatsapp_configs WHERE is_active = 1 ORDER BY id ASC');
         const byWaba = new Map();
         for (const cfg of configs) {
             if (!cfg.waba_id) continue;
@@ -282,4 +296,4 @@ const initWebhookGuardCron = () => {
     console.log(`[Webhook Guard] Scheduled (${schedule}); first check in 30s.`);
 };
 
-module.exports = { initWebhookGuardCron, runWebhookGuard, checkWaba, sendAlert };
+module.exports = { initWebhookGuardCron, runWebhookGuard, checkWaba, sendAlert, getExpectedAppUrls };

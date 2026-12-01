@@ -50,6 +50,7 @@ import LinkedInCampaignManagement from './components/linkedin/LinkedInCampaignMa
 import LinkedInCampaignWizard from './components/linkedin/wizard/LinkedInCampaignWizard';
 import MetaSettings from './components/MetaSettings';
 import WhatsAppSettings from './components/WhatsAppSettings';
+import ApiKeys from './components/ApiKeys';
 import AdOwner from './components/AdOwner';
 import TaskManager from './components/TaskManager';
 import DailyTaskManager from './components/DailyTaskManager';
@@ -480,6 +481,16 @@ function App() {
                                 <ProtectedRoute>
                                     <PermissionRoute permission="admin">
                                         <WhatsAppSettings />
+                                    </PermissionRoute>
+                                </ProtectedRoute>
+                            } 
+                        />
+                        <Route 
+                            path="/settings/api-keys" 
+                            element={
+                                <ProtectedRoute>
+                                    <PermissionRoute permission="admin">
+                                        <ApiKeys />
                                     </PermissionRoute>
                                 </ProtectedRoute>
                             } 

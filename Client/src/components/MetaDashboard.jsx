@@ -89,7 +89,8 @@ const MetaDashboard = () => {
       if (data.success) {
         const configs = data.configs || [];
         setMetaConfigs(configs);
-        if (configs.length > 0 && !localStorage.getItem('selectedMetaConfigId')) {
+        // Pick the first account when nothing is selected or the saved one was deactivated/deleted
+        if (configs.length > 0 && !configs.some((c) => String(c.id) === localStorage.getItem('selectedMetaConfigId'))) {
           setSelectedConfigId(configs[0].id.toString());
           localStorage.setItem('selectedMetaConfigId', configs[0].id.toString());
         }

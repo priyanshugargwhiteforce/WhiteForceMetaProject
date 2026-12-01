@@ -30,6 +30,16 @@ const initSchema = async () => {
         `);
         console.log(' - whatsapp_configs table created/verified');
 
+        // 0b-2. Active/inactive switch + token update time for both config tables (existing rows stay active)
+        for (const table of ['meta_configs', 'whatsapp_configs']) {
+            try {
+                await pool.query(`ALTER TABLE ${table} ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1`);
+            } catch (e) { /* Column might exist */ }
+            try {
+                await pool.query(`ALTER TABLE ${table} ADD COLUMN token_updated_at TIMESTAMP NULL DEFAULT NULL`);
+            } catch (e) { /* Column might exist */ }
+        }
+
         // 0c. Encrypt any legacy plain-text access tokens stored in config tables (idempotent)
         try {
             const { encrypt, decrypt, isEncrypted } = require('../utils/crypto');

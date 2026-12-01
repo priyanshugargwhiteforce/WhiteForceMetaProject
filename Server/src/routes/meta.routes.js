@@ -22,15 +22,19 @@ const {
     deleteMonthlyMetric
 } = require('../controllers/meta.controller');
 
-const { authorizeMeta } = require('../middlewares/auth.middleware');
+const { authorizeMeta, authorize } = require('../middlewares/auth.middleware');
+const { setMetaConfigStatus, testMetaConfig } = require('../controllers/meta.controller');
 
 router.use(authorizeMeta);
 
 // Meta configurations management routes
+// Read: anyone with Meta access (dropdowns). Changes: Admin only (Settings > Meta).
 router.get('/configs', getMetaConfigs);
-router.post('/configs', createMetaConfig);
-router.put('/configs/:id', updateMetaConfig);
-router.delete('/configs/:id', deleteMetaConfig);
+router.post('/configs', authorize('admin'), createMetaConfig);
+router.put('/configs/:id', authorize('admin'), updateMetaConfig);
+router.patch('/configs/:id/status', authorize('admin'), setMetaConfigStatus);
+router.post('/configs/:id/test', authorize('admin'), testMetaConfig);
+router.delete('/configs/:id', authorize('admin'), deleteMetaConfig);
 
 // Team and Owner metadata routes
 router.get('/team', getTeamMembers);

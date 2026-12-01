@@ -93,7 +93,8 @@ exports.getAnalytics = async (req, res) => {
  */
 exports.verifyWebhook = (req, res) => {
     try {
-        const verifyToken = process.env.WEBHOOK_VERIFY_TOKEN || 'WhiteForceWhatsAppAPIWebhookToken@09062026byPriyanshu';
+        const verifyToken = process.env.WEBHOOK_VERIFY_TOKEN;
+        if (!verifyToken) return res.sendStatus(403);
         const mode = req.query['hub.mode'];
         const token = req.query['hub.verify_token'];
         const challenge = req.query['hub.challenge'];

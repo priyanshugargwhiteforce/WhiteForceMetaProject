@@ -288,7 +288,7 @@ exports.syncAllSpendData = async (startStr, endStr) => {
 
     // 4. Sync WhatsApp WABA Spends
     try {
-        const [wabaConfigs] = await pool.query('SELECT id, waba_id FROM whatsapp_configs');
+        const [wabaConfigs] = await pool.query('SELECT id, waba_id FROM whatsapp_configs WHERE is_active = 1');
         const startUnix = Math.floor(new Date(startStr + 'T00:00:00Z').getTime() / 1000);
         const endUnix = Math.floor(new Date(endStr + 'T23:59:59Z').getTime() / 1000);
 

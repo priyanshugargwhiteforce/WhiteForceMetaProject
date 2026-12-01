@@ -12,9 +12,9 @@ const app = express();
 // Middlewares
 app.use(cors());
 app.use(express.json({
-    // Keep the raw bytes only for Webhook v2, so Meta's X-Hub-Signature-256 can be verified
+    // Keep the raw bytes only for Webhook v2 (Meta X-Hub-Signature-256) and the external API v1 (HMAC signature)
     verify: (req, res, buf) => {
-        if (req.originalUrl && req.originalUrl.startsWith('/api/whatsapp/webhook-v2')) req.rawBody = buf;
+        if (req.originalUrl && (req.originalUrl.startsWith('/api/whatsapp/webhook-v2') || req.originalUrl.startsWith('/api/v1/'))) req.rawBody = buf;
     }
 }));
 app.use(express.urlencoded({ extended: true }));
@@ -32,13 +32,16 @@ app.get('/', (req, res) => {
 app.use('/api/auth', require('./routes/auth.routes'));
 
 // Protected Routes
-const { protect, authorizeReports } = require('./middlewares/auth.middleware');
+const { protect, authorize, authorizeReports } = require('./middlewares/auth.middleware');
 app.use('/api/users', protect, require('./routes/user.routes'));
 app.use('/api/meta', protect, require('./routes/meta.routes'));
 app.use('/api/meta/posting', require('./routes/meta-posting.routes'));
 app.use('/api/ai', protect, require('./routes/ai.routes'));
 app.use('/api/google', require('./routes/google.routes'));
 app.use('/api/reports', protect, authorizeReports, require('./routes/reports.routes'));
+// External API keys (Admin only) and the external API itself (API key + HMAC, no user login)
+app.use('/api/api-clients', protect, authorize('admin'), require('./routes/apiClient.routes'));
+app.use('/api/v1', require('./routes/externalV1.routes'));
 app.use('/api/whatsapp', require('./routes/whatsapp/whatsapp.routes'));
 app.use('/api/youtube-ads', protect, require('./routes/youtubeAd.routes'));
 app.use('/api/youtube', require('./routes/youtubeChannel.routes'));

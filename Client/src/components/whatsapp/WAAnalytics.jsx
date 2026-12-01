@@ -135,7 +135,8 @@ const WAAnalytics = () => {
       if (response.data.success) {
         const configs = response.data.configs || [];
         setWhatsappConfigs(configs);
-        if (configs.length > 0 && !localStorage.getItem('selectedWhatsAppConfigId')) {
+        // Pick the first number when nothing is selected or the saved one was deactivated/deleted
+        if (configs.length > 0 && !configs.some((c) => String(c.id) === localStorage.getItem('selectedWhatsAppConfigId'))) {
           setSelectedConfigId(configs[0].id.toString());
           localStorage.setItem('selectedWhatsAppConfigId', configs[0].id.toString());
         }

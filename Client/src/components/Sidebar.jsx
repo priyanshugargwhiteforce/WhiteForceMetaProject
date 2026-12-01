@@ -20,6 +20,7 @@ import {
   PieChart,
   FileText,
   NotebookPen,
+  KeyRound,
   Send,
   TrendingUp,
   Briefcase,
@@ -118,7 +119,7 @@ const Sidebar = ({ isOpen, onClose }) => {
   const metaPaths = ['/ad-accounts', '/ad-analyzer', '/single-ad-analyzer', '/insights', '/all-leads', '/ad-owners', '/meta-posting', '/page-tracker'];
   const googlePaths = ['/google-accounts', '/google-dashboard', '/google-campaigns', '/google-performance', '/google-insights', '/google-leads', '/youtube-channel-dashboard', '/youtube-ads', '/youtube-shorts'];
   const waPaths = ['/whatsapp-manager', '/wa-channels', '/wa-templates', '/wa-templates/new', '/send-message', '/wa-analytics', '/wa-contacts', '/wa-campaigns', '/wa-schedules', '/wa-chats', '/wa-calls', '/wa-external'];
-  const settingsPaths = ['/users', '/settings/meta', '/settings/whatsapp'];
+  const settingsPaths = ['/users', '/settings/meta', '/settings/whatsapp', '/settings/api-keys'];
   const linkedInPaths = [
     '/linkedin-manager', '/linkedin-campaigns', '/linkedin-analytics', '/linkedin-leads',
     '/linkedin-management', '/linkedin-management/campaign/new', '/linkedin-assets',
@@ -755,6 +756,13 @@ const Sidebar = ({ isOpen, onClose }) => {
                     onClick={() => navigate('/settings/whatsapp')}
                     isSubItem={true}
                     colorScheme="whatsapp"
+                  />
+                  <NavItem
+                    icon={KeyRound}
+                    label="API Keys"
+                    active={isActive('/settings/api-keys')}
+                    onClick={() => navigate('/settings/api-keys')}
+                    isSubItem={true}
                   />
                 </>
               )}
